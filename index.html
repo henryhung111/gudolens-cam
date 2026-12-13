@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GudoLens" />
+  <title>GudoLens — AI Camera Căn Bố Cục</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="app-shell" id="appShell">
+    <!-- TOP HUD -->
+    <header class="top-hud">
+      <button type="button" class="score-pill" id="scorePillBtn" aria-label="Thông tin AI bố cục">
+        <span class="score-ring" id="scoreRing">--</span>
+        <span class="score-meta">
+          <span class="scene-tag" id="sceneTag">Đang quét...</span>
+          <span class="ai-status-sub" id="aiStatusSub">Khởi tạo AI...</span>
+        </span>
+      </button>
+
+      <div class="top-actions">
+        <button type="button" class="hud-btn" id="gyroBtn" title="Bật cảm biến cân bằng ngang">0°</button>
+        <button type="button" class="hud-btn" id="ratioBtn" title="Đổi tỷ lệ khung hình">4:3</button>
+        <button type="button" class="hud-btn" id="timerBtn" title="Hẹn giờ 3 giây">0s</button>
+        <button type="button" class="hud-btn" id="settingsBtn" title="Cài đặt & Hạng tay máy">⚙️</button>
+      </div>
+    </header>
+
+    <!-- VIEWFINDER -->
+    <section class="viewfinder-wrap">
+      <div class="demo-pill" id="demoPill">
+        <span id="demoSceneName">Chế độ Mô phỏng: Biển Hoàng Hôn</span>
+        <button type="button" id="nextDemoBtn">Đổi cảnh</button>
+        <button type="button" id="retryCamBtn">Bật Cam thật</button>
+      </div>
+
+      <div class="viewfinder-stage ratio-4-3" id="viewfinderStage">
+        <video id="cameraVideo" autoplay playsinline muted></video>
+        <canvas id="demoCanvas"></canvas>
+        <canvas id="arCanvas"></canvas>
+        <div class="shutter-flash" id="shutterFlash"></div>
+        <div class="countdown-badge" id="countdownBadge">3</div>
+
+        <!-- Vertical EV Slider -->
+        <div class="ev-rail" title="Chỉnh sáng EV">
+          <span class="ev-val" id="evVal">0.0</span>
+          <input type="range" id="evSlider" class="ev-slider" min="-1.5" max="1.5" step="0.1" value="0" aria-label="Chỉnh phơi sáng EV" />
+          <span style="font-size:11px;opacity:0.75">☀️</span>
+        </div>
+
+        <!-- Floating Live AI Coach -->
+        <div class="coach-dock">
+          <button type="button" class="quick-action-btn" id="quickActionBtn"></button>
+          <div class="coach-pill" id="coachPill">Giơ máy lên để AI nhận diện bối cảnh & gợi ý khung...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BOTTOM CONTROL DECK -->
+    <footer class="bottom-deck">
+      <div class="zoom-bar" id="zoomBar">
+        <button type="button" class="zoom-chip" data-zoom="0.5">0.5x</button>
+        <button type="button" class="zoom-chip active" data-zoom="1">1x</button>
+        <button type="button" class="zoom-chip" data-zoom="1.5">1.5x</button>
+        <button type="button" class="zoom-chip" data-zoom="2">2x</button>
+        <button type="button" class="zoom-chip" data-zoom="3">3x</button>
+      </div>
+
+      <div class="guide-strip" id="guideStrip"></div>
+
+      <div class="shutter-row">
+        <div class="side-controls">
+          <button type="button" class="thumb-btn" id="galleryBtn" title="Thư viện & Chấm ảnh">Ảnh</button>
+          <label class="circle-btn" title="Tải ảnh từ iPhone để AI chấm điểm & cắt lại">
+            🖼️
+            <input type="file" id="uploadPhotoInput" accept="image/*" hidden />
+          </label>
+        </div>
+
+        <button type="button" class="shutter-btn" id="shutterBtn" aria-label="Chụp ảnh">
+          <span class="shutter-inner"></span>
+        </button>
+
+        <div class="side-controls right">
+          <button type="button" class="circle-btn" id="filterBtn" title="Màu phim AI">🎨</button>
+          <button type="button" class="circle-btn" id="flipBtn" title="Đổi camera trước/sau">🔄</button>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <!-- SHEET 1: COMPOSITION CATALOG -->
+  <div class="sheet-backdrop" id="catalogSheet">
+    <div class="sheet-panel">
+      <div class="sheet-header">
+        <h2 class="sheet-title">Kho 16 Mẫu Bố Cục AI</h2>
+        <button type="button" class="close-btn" data-close="catalogSheet">Đóng</button>
+      </div>
+      <div class="cat-tabs" id="catalogTabs"></div>
+      <div class="catalog-grid" id="catalogGrid"></div>
+    </div>
+  </div>
+
+  <!-- SHEET 2: FILM FILTERS -->
+  <div class="sheet-backdrop" id="filterSheet">
+    <div class="sheet-panel">
+      <div class="sheet-header">
+        <h2 class="sheet-title">Màu Phim & Tông Ánh Sáng</h2>
+        <button type="button" class="close-btn" data-close="filterSheet">Đóng</button>
+      </div>
+      <div class="filter-grid" id="filterGrid"></div>
+    </div>
+  </div>
+
+  <!-- SHEET 3: POST-SHOT AI REVIEW & SMART CROP -->
+  <div class="sheet-backdrop" id="reviewSheet">
+    <div class="sheet-panel">
+      <div class="sheet-header">
+        <h2 class="sheet-title">AI Đánh Giá Ảnh Vừa Chụp</h2>
+        <button type="button" class="close-btn" data-close="reviewSheet">Chụp tiếp</button>
+      </div>
+
+      <div class="toggle-bar">
+        <button type="button" class="toggle-opt active" id="viewOrigBtn">Ảnh gốc</button>
+        <button type="button" class="toggle-opt" id="viewCropBtn">AI Cắt tối ưu</button>
+      </div>
+
+      <div class="review-img-wrap">
+        <img id="reviewImage" alt="Ảnh vừa chụp" />
+      </div>
+
+      <div class="score-hero">
+        <div>
+          <span class="tier-badge" id="reviewTierBadge">Tay máy cứng</span>
+          <div style="font-size:14px;font-weight:800;margin-top:4px" id="reviewVerdict">Rất đẹp</div>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:2px" id="reviewCropNote"></div>
+        </div>
+        <div class="score-big" id="reviewScoreBig">88</div>
+      </div>
+
+      <div class="metrics-list" id="reviewMetrics"></div>
+
+      <div class="feedback-box" id="reviewFeedback"></div>
+
+      <div class="btn-row">
+        <button type="button" class="secondary-btn" id="geminiCritiqueBtn" style="display:none">✨ AI Gemini Nhận Xét Sâu</button>
+        <button type="button" class="primary-btn" id="savePhotoBtn">Lưu ảnh về máy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHEET 4: SESSION GALLERY -->
+  <div class="sheet-backdrop" id="gallerySheet">
+    <div class="sheet-panel">
+      <div class="sheet-header">
+        <h2 class="sheet-title">Ảnh Phiên Chụp Gần Đây</h2>
+        <button type="button" class="close-btn" data-close="gallerySheet">Đóng</button>
+      </div>
+      <div id="galleryEmpty" style="font-size:13px;color:var(--text-dim);text-align:center;padding:24px 0">
+        Chưa có ảnh nào trong phiên này. Bấm nút chụp hoặc chọn 🖼️ để AI chấm ảnh có sẵn.
+      </div>
+      <div class="gallery-grid" id="galleryGrid"></div>
+    </div>
+  </div>
+
+  <!-- SHEET 5: SETTINGS & TIER -->
+  <div class="sheet-backdrop" id="settingsSheet">
+    <div class="sheet-panel">
+      <div class="sheet-header">
+        <h2 class="sheet-title">Cài Đặt GudoLens</h2>
+        <button type="button" class="close-btn" data-close="settingsSheet">Xong</button>
+      </div>
+
+      <div class="score-hero">
+        <div>
+          <span class="tier-badge" id="settingsTier">Tập sự</span>
+          <div style="font-size:13px;font-weight:700;margin-top:5px" id="settingsStats">0 ảnh đã chấm · Điểm TB: --</div>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="opacitySlider">Độ đậm lưới & khung AR (<span id="opacityLabel">92%</span>)</label>
+        <input type="range" id="opacitySlider" min="25" max="100" value="92" />
+      </div>
+
+      <div class="field-group">
+        <label for="geminiKeyInput">Gemini API Key (tùy chọn — chỉ lưu cục bộ trên máy bạn để nhận xét sâu)</label>
+        <input type="password" id="geminiKeyInput" class="field-input" placeholder="AIza... (để trống vẫn chạy 100% AI offline)" autocomplete="off" />
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="secondary-btn" id="toggleDemoModeBtn">Bật/Tắt Mô phỏng</button>
+        <button type="button" class="primary-btn" id="saveSettingsBtn">Lưu cài đặt</button>
+      </div>
+
+      <div style="font-size:11px;color:var(--text-dim);line-height:1.45">
+        Mẹo iPhone: Mở bằng Safari -> bấm nút Chia sẻ -> "Thêm vào Màn hình chính" để dùng toàn màn hình như app thật (không cần cài lại hàng tuần). Công thức bố cục tham khảo slaycamera/composition-guides (CC BY 4.0) &amp; AlignAI Studio (MIT).
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
