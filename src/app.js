@@ -7,7 +7,8 @@
 import { COMPOSITION_GUIDES, GUIDE_CATEGORIES, getGuideById } from './guides.js';
 import { FILM_FILTERS, buildCanvasFilterString, getFilterById } from './filters.js';
 import { VisionCompositionEngine } from './vision-engine.js';
-import { renderArOverlay, renderGuideMiniSvg } from './overlay-renderer.js';
+import { renderArOverlay, renderGuideMiniSvg, renderPosePlanPreviewUrl } from './overlay-renderer.js';
+import { buildScenePosePlan } from './pose-advisor.js';
 import { DemoScenePlayer } from './demo-scene.js';
 
 const STORAGE_KEYS = {
@@ -37,6 +38,9 @@ class GudoLensApp {
       aiStatusSub: document.getElementById('aiStatusSub'),
       coachPill: document.getElementById('coachPill'),
       quickActionBtn: document.getElementById('quickActionBtn'),
+      poseDock: document.getElementById('poseDock'),
+      poseChips: document.getElementById('poseChips'),
+      poseTip: document.getElementById('poseTip'),
       evSlider: document.getElementById('evSlider'),
       evVal: document.getElementById('evVal'),
       gyroBtn: document.getElementById('gyroBtn'),
@@ -62,7 +66,14 @@ class GudoLensApp {
       reviewSheet: document.getElementById('reviewSheet'),
       reviewImage: document.getElementById('reviewImage'),
       viewOrigBtn: document.getElementById('viewOrigBtn'),
+      viewPoseBtn: document.getElementById('viewPoseBtn'),
       viewCropBtn: document.getElementById('viewCropBtn'),
+      posePlanPanel: document.getElementById('posePlanPanel'),
+      poseSceneryBadge: document.getElementById('poseSceneryBadge'),
+      poseSceneryReason: document.getElementById('poseSceneryReason'),
+      reviewPoseChips: document.getElementById('reviewPoseChips'),
+      posePlanDetails: document.getElementById('posePlanDetails'),
+      applyPoseToCamBtn: document.getElementById('applyPoseToCamBtn'),
       reviewTierBadge: document.getElementById('reviewTierBadge'),
       reviewVerdict: document.getElementById('reviewVerdict'),
       reviewCropNote: document.getElementById('reviewCropNote'),
@@ -98,6 +109,9 @@ class GudoLensApp {
       ratioIdx: 0,
       timerSec: 0,
       guideId: 'auto',
+      scoutMode: true,
+      poseIdx: 0,
+      lastPoseKey: '',
       catalogCategory: 'all',
       filterId: 'original',
       arOpacity: Number(localStorage.getItem(STORAGE_KEYS.opacity) || 92) / 100,
@@ -228,6 +242,9 @@ class GudoLensApp {
     this.el.shell.classList.add('demo-mode');
     this.el.demoSceneName.textContent = label;
     this._applyVisualFilter();
+    this.demoPlayer.render(performance.now(), this.state.zoom);
+    this.state.lastAnalyzeAt = 0;
+    this.engine.lastCoachAt = 0;
   }
 
   async _enableGyro() {
@@ -351,11 +368,12 @@ class GudoLensApp {
         this._applyZoom(act.value);
         this._toast(`Đã áp Zoom ${act.value}x`);
       } else if (act.type === 'ev') {
-        this.state.ev = act.value;
-        this.el.evSlider.value = String(act.value);
-        this.el.evVal.textContent = `${act.value > 0 ? '+' : ''}${act.value.toFixed(1)}`;
-        this._applyVisualFilter();
+        this._setEv(act.value);
         this._toast(`Đã chỉnh phơi sáng EV ${act.value}`);
+      } else if (act.type === 'recipe') {
+        if (typeof act.zoom === 'number') this._applyZoom(act.zoom);
+        if (typeof act.ev === 'number') this._setEv(act.ev);
+        this._toast(`Đã áp thông số ${act.zoom}x · EV ${act.ev > 0 ? '+' : ''}${act.ev}`);
       }
     });
 
@@ -363,6 +381,10 @@ class GudoLensApp {
     this.el.nextDemoBtn.addEventListener('click', () => {
       const sc = this.demoPlayer.nextScene();
       this.el.demoSceneName.textContent = `Chế độ Mô phỏng: ${sc.label}`;
+      this.demoPlayer.render(performance.now(), this.state.zoom);
+      this.state.lastAnalyzeAt = 0;
+      this.state.lastPoseKey = '';
+      this.engine.lastCoachAt = 0;
     });
     this.el.retryCamBtn.addEventListener('click', () => this.startCamera());
 
@@ -394,7 +416,9 @@ class GudoLensApp {
 
     // Review modal controls
     this.el.viewOrigBtn.addEventListener('click', () => this._setReviewMode('orig'));
+    this.el.viewPoseBtn.addEventListener('click', () => this._setReviewMode('pose'));
     this.el.viewCropBtn.addEventListener('click', () => this._setReviewMode('crop'));
+    this.el.applyPoseToCamBtn.addEventListener('click', () => this._applyReviewPoseToCam());
     this.el.savePhotoBtn.addEventListener('click', () => this._saveActiveReviewPhoto());
     this.el.geminiCritiqueBtn.addEventListener('click', () => this._runGeminiDeepCritique());
 
@@ -446,11 +470,19 @@ class GudoLensApp {
     this.el.settingsStats.textContent = `${info.shots} ảnh đã chấm · Điểm TB: ${info.shots ? info.avg + '/100' : '--'}`;
   }
 
+  _setEv(evVal) {
+    this.state.ev = evVal;
+    this.el.evSlider.value = String(evVal);
+    this.el.evVal.textContent = `${evVal > 0 ? '+' : ''}${evVal.toFixed(1)}`;
+    this._applyVisualFilter();
+  }
+
   _renderGuideStrip() {
     const quickIds = ['auto', 'one-third', 'two-third', 'travel-shot', 'golden-ratio', 'leading-lines', 'symmetry', 'portrait-2', 'vanishing-point', 'aerial-flatlay'];
     const items = quickIds.map((id) => getGuideById(id));
     this.el.guideStrip.innerHTML =
       `<button type="button" class="guide-chip catalog-trigger" id="openCatalogQuickBtn">Kho 16 mẫu ▾</button>` +
+      `<button type="button" class="guide-chip scout-chip ${this.state.scoutMode ? 'active' : ''}" id="scoutToggleBtn">🧍 Thế mẫu</button>` +
       items
         .map(
           (g) =>
@@ -459,6 +491,14 @@ class GudoLensApp {
         .join('');
 
     document.getElementById('openCatalogQuickBtn').addEventListener('click', () => this._openSheet('catalogSheet'));
+    document.getElementById('scoutToggleBtn').addEventListener('click', () => {
+      this.state.scoutMode = !this.state.scoutMode;
+      if (this.state.scoutMode) this.state.guideId = 'auto';
+      this.state.lastAnalyzeAt = 0;
+      this.state.lastPoseKey = '';
+      this._renderGuideStrip();
+      this._toast(this.state.scoutMode ? 'Đã bật AI tìm thế đứng mẫu theo phong cảnh' : 'Đã tắt gợi ý thế mẫu');
+    });
     this.el.guideStrip.querySelectorAll('[data-guide]').forEach((btn) => {
       btn.addEventListener('click', () => this._selectGuide(btn.dataset.guide));
     });
@@ -466,6 +506,10 @@ class GudoLensApp {
 
   _selectGuide(guideId) {
     this.state.guideId = guideId;
+    if (guideId !== 'auto') {
+      this.state.scoutMode = false;
+    }
+    this.state.lastAnalyzeAt = 0;
     const g = getGuideById(guideId);
     this._renderGuideStrip();
     this._renderCatalog();
@@ -553,6 +597,8 @@ class GudoLensApp {
           gyro: this.state.gyro,
           currentZoom: this.state.zoom,
           currentEv: this.state.ev,
+          scoutMode: this.state.scoutMode,
+          poseIdx: this.state.poseIdx,
         });
         if (telemetry) {
           this.state.lastTelemetry = telemetry;
@@ -596,6 +642,35 @@ class GudoLensApp {
       navigator.vibrate(18);
     }
     this.state.wasPerfect = t.isPerfect;
+
+    this._updatePoseDock(t);
+  }
+
+  _updatePoseDock(t) {
+    const showPose = Boolean(t.scoutActive && !t.hasPerson && t.modelPlan);
+    this.el.poseDock.classList.toggle('show', showPose);
+    if (!showPose) return;
+
+    const plan = t.modelPlan;
+    const key = `${plan.sceneryId}:${plan.selectedPoseIdx}:${plan.side}`;
+    if (key !== this.state.lastPoseKey) {
+      this.state.lastPoseKey = key;
+      this.el.poseChips.innerHTML = plan.poses
+        .map(
+          (p, idx) =>
+            `<button type="button" class="pose-chip ${idx === plan.selectedPoseIdx ? 'active' : ''}" data-live-pose="${idx}">${idx + 1}. ${p.shortLabel}</button>`
+        )
+        .join('');
+      this.el.poseChips.querySelectorAll('[data-live-pose]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.state.poseIdx = Number(btn.dataset.livePose);
+          this.state.lastPoseKey = '';
+          this.state.lastAnalyzeAt = 0;
+          this.engine.lastCoachAt = 0;
+        });
+      });
+      this.el.poseTip.textContent = plan.selectedPose.poseCue;
+    }
   }
 
   _handleShutterClick() {
@@ -683,12 +758,22 @@ class GudoLensApp {
     ctx.drawImage(img, 0, 0, outCanvas.width, outCanvas.height);
 
     // Run fresh analysis twice to settle EMA smoothing cleanly for uploaded image
-    let telemetry = this.engine.analyzeFrame(outCanvas, { guideId: this.state.guideId, gyro: null });
-    telemetry = this.engine.analyzeFrame(outCanvas, { guideId: this.state.guideId, gyro: null }) || telemetry;
-    this._finalizeCapturedCanvas(outCanvas, telemetry);
+    let telemetry = this.engine.analyzeFrame(outCanvas, {
+      guideId: 'auto',
+      gyro: null,
+      scoutMode: true,
+      poseIdx: this.state.poseIdx,
+    });
+    telemetry = this.engine.analyzeFrame(outCanvas, {
+      guideId: 'auto',
+      gyro: null,
+      scoutMode: true,
+      poseIdx: this.state.poseIdx,
+    }) || telemetry;
+    this._finalizeCapturedCanvas(outCanvas, telemetry, { fromUpload: true });
   }
 
-  _finalizeCapturedCanvas(outCanvas, telemetry) {
+  _finalizeCapturedCanvas(outCanvas, telemetry, { fromUpload = false } = {}) {
     const origUrl = outCanvas.toDataURL('image/jpeg', 0.93);
     const cropRect = this.engine.computeSmartCrop(outCanvas, telemetry);
 
@@ -702,6 +787,9 @@ class GudoLensApp {
     );
     const cropUrl = cropCanvas.toDataURL('image/jpeg', 0.94);
 
+    const modelPlan = telemetry?.modelPlan || buildScenePosePlan({ sceneryId: 'open-scenery' }, this.state.poseIdx);
+    const poseUrl = renderPosePlanPreviewUrl(outCanvas, modelPlan, telemetry);
+
     const critique = this.engine.buildPostShotCritique(telemetry);
     this._recordShotScore(telemetry.score);
 
@@ -710,6 +798,11 @@ class GudoLensApp {
       createdAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
       origUrl,
       cropUrl,
+      poseUrl,
+      origCanvas: outCanvas,
+      modelPlan,
+      poseIdx: modelPlan.selectedPoseIdx || 0,
+      fromUpload,
       cropNote: cropRect.note,
       telemetry,
       critique,
@@ -725,15 +818,11 @@ class GudoLensApp {
 
   _openReview(record) {
     this.state.activeReview = record;
-    this.state.reviewMode = 'orig';
     const { tier } = this._getTierInfo();
+    const defaultMode = record.fromUpload && !record.telemetry?.hasPerson ? 'pose' : 'orig';
 
-    this.el.viewOrigBtn.classList.add('active');
-    this.el.viewCropBtn.classList.remove('active');
-    this.el.reviewImage.src = record.origUrl;
     this.el.reviewTierBadge.textContent = `${tier} · ${record.telemetry.activeGuide.shortName}`;
     this.el.reviewVerdict.textContent = record.critique.verdict;
-    this.el.reviewCropNote.textContent = 'Bấm "AI Cắt tối ưu" để xem khung đã tự căn lại.';
     this.el.reviewScoreBig.textContent = `${record.telemetry.score}`;
     this.el.reviewScoreBig.style.color = record.telemetry.score >= 82 ? 'var(--emerald)' : record.telemetry.score >= 68 ? 'var(--yellow)' : 'var(--red)';
 
@@ -758,13 +847,76 @@ class GudoLensApp {
       .join('');
 
     this._renderReviewFeedback(record);
+    this._renderReviewPosePanel(record);
 
     const hasGemini = Boolean((localStorage.getItem(STORAGE_KEYS.geminiKey) || '').trim());
     this.el.geminiCritiqueBtn.style.display = hasGemini ? 'block' : 'none';
     this.el.geminiCritiqueBtn.disabled = false;
     this.el.geminiCritiqueBtn.textContent = '✨ AI Gemini Nhận Xét Sâu';
 
+    this._setReviewMode(defaultMode);
     this._openSheet('reviewSheet');
+  }
+
+  _renderReviewPosePanel(record) {
+    const plan = record.modelPlan;
+    if (!plan) return;
+    this.el.poseSceneryBadge.textContent = `Cảnh: ${plan.sceneryLabel}`;
+    this.el.poseSceneryReason.textContent = plan.sceneryReason || '';
+
+    this.el.reviewPoseChips.innerHTML = plan.poses
+      .map(
+        (p, idx) =>
+          `<button type="button" class="pose-chip ${idx === plan.selectedPoseIdx ? 'active' : ''}" data-rev-pose="${idx}">${idx + 1}. ${p.shortLabel}</button>`
+      )
+      .join('');
+
+    this.el.reviewPoseChips.querySelectorAll('[data-rev-pose]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextIdx = Number(btn.dataset.revPose);
+        record.poseIdx = nextIdx;
+        record.modelPlan = buildScenePosePlan(
+          {
+            sceneryId: plan.sceneryId,
+            sceneryReason: plan.sceneryReason,
+            ...(plan.sceneryMetrics || {
+              leftWeight: plan.side === 'left' ? 1 : 2,
+              rightWeight: plan.side === 'left' ? 2 : 1,
+              brightZoneX: plan.side === 'left' ? 0.7 : 0.3,
+            }),
+          },
+          nextIdx
+        );
+        if (record.origCanvas) {
+          record.poseUrl = renderPosePlanPreviewUrl(record.origCanvas, record.modelPlan, record.telemetry);
+        }
+        this._renderReviewPosePanel(record);
+        if (this.state.reviewMode === 'pose') {
+          this.el.reviewImage.src = record.poseUrl;
+        }
+      });
+    });
+
+    const p = plan.selectedPose;
+    this.el.posePlanDetails.innerHTML =
+      `<div>📍 <strong>Vị trí đứng mẫu:</strong> ${p.standingSpot}</div>` +
+      `<div>🧍 <strong>Thế đứng & tạo dáng:</strong> ${p.poseCue}</div>` +
+      `<div>📷 <strong>Góc máy & thông số:</strong> ${plan.cameraRecipe}</div>`;
+  }
+
+  _applyReviewPoseToCam() {
+    const rec = this.state.activeReview;
+    if (!rec?.modelPlan) return;
+    const plan = rec.modelPlan;
+    this.state.guideId = 'auto';
+    this.state.scoutMode = true;
+    this.state.poseIdx = rec.poseIdx || 0;
+    this.state.lastPoseKey = '';
+    this._renderGuideStrip();
+    if (typeof plan.recommendedZoom === 'number') this._applyZoom(plan.recommendedZoom);
+    if (typeof plan.recommendedEv === 'number') this._setEv(plan.recommendedEv);
+    this._closeSheet('reviewSheet');
+    this._toast(`Đã áp dáng "${plan.selectedPose.shortLabel}" (${plan.recommendedZoom}x) vào Camera`);
   }
 
   _renderReviewFeedback(record) {
@@ -778,20 +930,39 @@ class GudoLensApp {
 
   _setReviewMode(mode) {
     if (!this.state.activeReview) return;
+    const rec = this.state.activeReview;
     this.state.reviewMode = mode;
     this.el.viewOrigBtn.classList.toggle('active', mode === 'orig');
+    this.el.viewPoseBtn.classList.toggle('active', mode === 'pose');
     this.el.viewCropBtn.classList.toggle('active', mode === 'crop');
-    this.el.reviewImage.src = mode === 'crop' ? this.state.activeReview.cropUrl : this.state.activeReview.origUrl;
-    this.el.reviewCropNote.textContent = mode === 'crop'
-      ? this.state.activeReview.cropNote
-      : 'Đang xem ảnh gốc đầy đủ. Bấm "AI Cắt tối ưu" để so sánh.';
+
+    const isPose = mode === 'pose';
+    this.el.posePlanPanel.style.display = isPose ? 'flex' : 'none';
+    this.el.applyPoseToCamBtn.style.display = isPose ? 'block' : 'none';
+    this.el.reviewMetrics.style.display = isPose ? 'none' : 'flex';
+    this.el.reviewFeedback.style.display = isPose ? 'none' : 'flex';
+
+    if (mode === 'crop') {
+      this.el.reviewImage.src = rec.cropUrl;
+      this.el.reviewCropNote.textContent = rec.cropNote;
+    } else if (mode === 'pose') {
+      this.el.reviewImage.src = rec.poseUrl || rec.origUrl;
+      this.el.reviewCropNote.textContent = `Khung vàng chỉ vị trí mẫu đứng & dáng chụp hợp cảnh "${rec.modelPlan?.sceneryLabel || 'Phong cảnh'}".`;
+    } else {
+      this.el.reviewImage.src = rec.origUrl;
+      this.el.reviewCropNote.textContent = 'Đang xem ảnh gốc đầy đủ. Bấm "Tìm thế mẫu" hoặc "AI Cắt tối ưu".';
+    }
   }
 
   async _saveActiveReviewPhoto() {
     const rec = this.state.activeReview;
     if (!rec) return;
-    const dataUrl = this.state.reviewMode === 'crop' ? rec.cropUrl : rec.origUrl;
-    const suffix = this.state.reviewMode === 'crop' ? 'smartcrop' : 'orig';
+    const dataUrl = this.state.reviewMode === 'crop'
+      ? rec.cropUrl
+      : this.state.reviewMode === 'pose'
+        ? (rec.poseUrl || rec.origUrl)
+        : rec.origUrl;
+    const suffix = this.state.reviewMode === 'crop' ? 'smartcrop' : this.state.reviewMode === 'pose' ? 'poseguide' : 'orig';
     const fileName = `GudoLens_${rec.telemetry.score}pt_${suffix}.jpg`;
 
     try {

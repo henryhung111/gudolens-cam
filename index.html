@@ -55,8 +55,12 @@
           <span style="font-size:11px;opacity:0.75">☀️</span>
         </div>
 
-        <!-- Floating Live AI Coach -->
+        <!-- Floating Live AI Coach & Pose Scout -->
         <div class="coach-dock">
+          <div class="pose-dock" id="poseDock">
+            <div class="pose-chips" id="poseChips"></div>
+            <div class="pose-tip" id="poseTip"></div>
+          </div>
           <button type="button" class="quick-action-btn" id="quickActionBtn"></button>
           <div class="coach-pill" id="coachPill">Giơ máy lên để AI nhận diện bối cảnh & gợi ý khung...</div>
         </div>
@@ -129,11 +133,21 @@
 
       <div class="toggle-bar">
         <button type="button" class="toggle-opt active" id="viewOrigBtn">Ảnh gốc</button>
+        <button type="button" class="toggle-opt" id="viewPoseBtn">🧍 Tìm thế mẫu</button>
         <button type="button" class="toggle-opt" id="viewCropBtn">AI Cắt tối ưu</button>
       </div>
 
       <div class="review-img-wrap">
         <img id="reviewImage" alt="Ảnh vừa chụp" />
+      </div>
+
+      <div class="pose-plan-panel" id="posePlanPanel" style="display:none">
+        <div class="pose-plan-head">
+          <span class="tier-badge" id="poseSceneryBadge">Phong cảnh</span>
+          <span class="pose-scenery-reason" id="poseSceneryReason"></span>
+        </div>
+        <div class="pose-chips" id="reviewPoseChips"></div>
+        <div class="feedback-box" id="posePlanDetails"></div>
       </div>
 
       <div class="score-hero">
@@ -150,6 +164,7 @@
       <div class="feedback-box" id="reviewFeedback"></div>
 
       <div class="btn-row">
+        <button type="button" class="secondary-btn" id="applyPoseToCamBtn" style="display:none">📸 Áp thế & thông số vào Cam</button>
         <button type="button" class="secondary-btn" id="geminiCritiqueBtn" style="display:none">✨ AI Gemini Nhận Xét Sâu</button>
         <button type="button" class="primary-btn" id="savePhotoBtn">Lưu ảnh về máy</button>
       </div>

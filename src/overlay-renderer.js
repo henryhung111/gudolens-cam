@@ -84,9 +84,17 @@ export function renderArOverlay(canvas, telemetry, options = {}) {
     _drawGoldenSpiral(ctx, cssW, cssH, accentColor);
   }
 
-  // 3. Optional Subtle Portrait Silhouette Guide
+  // 3. Optional Subtle Portrait / Pose Silhouette Guide (aligned inside target box if present)
   if (guide?.silhouette) {
-    _drawPortraitSilhouette(ctx, cssW, cssH, guide.silhouette, boxColor);
+    _drawPortraitSilhouette(
+      ctx,
+      cssW,
+      cssH,
+      guide.silhouette,
+      boxColor,
+      guide.targetBoxes?.[0] || null,
+      guide.lookDir || 'left'
+    );
   }
 
   // 4. Target Placement Boxes (GudoCam signature yellow glowing bracket boxes)
@@ -160,8 +168,8 @@ export function renderArOverlay(canvas, telemetry, options = {}) {
     }
   }
 
-  // 6. Live AI Detected Subject Box + Guiding Arrow to Target Zone
-  if (telemetry?.subject) {
+  // 6. Live AI Detected Subject Box + Guiding Arrow to Target Zone (skip generic scenery saliency in pose-scout)
+  if (telemetry?.subject && !(telemetry?.scoutActive && !telemetry?.hasPerson && telemetry.subject.cls === 'focal')) {
     const s = telemetry.subject;
     const sx = s.x * cssW;
     const sy = s.y * cssH;
@@ -387,16 +395,24 @@ function _drawGoldenSpiral(ctx, w, h, color) {
   ctx.restore();
 }
 
-function _drawPortraitSilhouette(ctx, w, h, kind, color) {
+function _drawPortraitSilhouette(ctx, w, h, kind, color, box = null, lookDir = 'left') {
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([5, 5]);
-  ctx.globalAlpha *= 0.55;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([5, 4]);
+  ctx.globalAlpha *= 0.72;
 
-  const cx = w * 0.5;
+  const bx = box ? box.x * w : w * 0.25;
+  const by = box ? box.y * h : h * 0.16;
+  const bw = box ? box.w * w : w * 0.50;
+  const bh = box ? box.h * h : h * 0.76;
+  const cx = bx + bw * 0.5;
+  const dir = lookDir === 'right' ? 1 : lookDir === 'left' ? -1 : 0;
+
   if (kind === 'full-center') {
-    // Head + shoulders + body hint
     ctx.beginPath();
     ctx.arc(cx, h * 0.33, Math.min(w, h) * 0.055, 0, Math.PI * 2);
     ctx.stroke();
@@ -407,8 +423,11 @@ function _drawPortraitSilhouette(ctx, w, h, kind, color) {
     ctx.moveTo(cx - w * 0.12, h * 0.44);
     ctx.lineTo(cx - w * 0.09, h * 0.90);
     ctx.stroke();
-  } else {
-    // Half-body / 1/3 portrait outline
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'half-body' || kind === 'thirds-portrait') {
     const headY = kind === 'half-body' ? h * 0.28 : h * 0.30;
     const r = Math.min(w, h) * (kind === 'half-body' ? 0.105 : 0.085);
     ctx.beginPath();
@@ -419,8 +438,199 @@ function _drawPortraitSilhouette(ctx, w, h, kind, color) {
     ctx.quadraticCurveTo(cx - w * 0.24, headY + r * 1.45, cx, headY + r * 1.3);
     ctx.quadraticCurveTo(cx + w * 0.24, headY + r * 1.45, cx + w * 0.26, h * 0.90);
     ctx.stroke();
+    ctx.restore();
+    return;
   }
+
+  // Pose silhouettes scaled neatly inside placement box (bx, by, bw, bh)
+  const headR = Math.min(bw * 0.17, bh * 0.09);
+  const headY = by + bh * 0.19;
+  const shoulderY = headY + headR * 1.45;
+  const hipY = by + bh * 0.56;
+  const footY = by + bh * 0.94;
+  const headCx = cx + dir * bw * 0.03;
+
+  // Head circle + gaze direction tick
+  ctx.beginPath();
+  ctx.arc(headCx, headY, headR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (dir !== 0) {
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(headCx + dir * (headR + 3), headY);
+    ctx.lineTo(headCx + dir * (headR + 13), headY - 2);
+    ctx.stroke();
+    ctx.setLineDash([5, 4]);
+  }
+
+  if (kind === 'sit-cafe') {
+    // Seated 3/4 pose: tilted shoulders, bent knees, arm raised near table
+    const lean = (dir || 1) * bw * 0.08;
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 0.18, shoulderY);
+    ctx.lineTo(cx + bw * 0.18, shoulderY);
+    ctx.lineTo(cx + lean * 0.4 + bw * 0.13, hipY + bh * 0.06);
+    ctx.lineTo(cx - bw * 0.14, hipY + bh * 0.06);
+    ctx.closePath();
+    ctx.stroke();
+    // Raised forearm + lap legs
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * bw * 0.15, shoulderY + 4);
+    ctx.lineTo(cx + dir * bw * 0.28, shoulderY + bh * 0.18);
+    ctx.lineTo(cx + dir * bw * 0.18, headY + headR * 0.8);
+    ctx.moveTo(cx, hipY + bh * 0.06);
+    ctx.lineTo(cx + (dir || 1) * bw * 0.24, hipY + bh * 0.14);
+    ctx.lineTo(cx + (dir || 1) * bw * 0.20, footY - bh * 0.06);
+    ctx.stroke();
+  } else if (kind === 'walking') {
+    // Dynamic mid-stride walking figure
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 0.18, shoulderY);
+    ctx.lineTo(cx + bw * 0.18, shoulderY);
+    ctx.lineTo(cx + bw * 0.12, hipY);
+    ctx.lineTo(cx - bw * 0.12, hipY);
+    ctx.closePath();
+    ctx.stroke();
+    // Stride legs & swinging arms
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 0.07, hipY);
+    ctx.lineTo(cx - bw * 0.22, footY);
+    ctx.moveTo(cx + bw * 0.07, hipY);
+    ctx.lineTo(cx + bw * 0.24, footY - bh * 0.03);
+    ctx.moveTo(cx - bw * 0.18, shoulderY);
+    ctx.lineTo(cx - bw * 0.28, hipY - bh * 0.02);
+    ctx.moveTo(cx + bw * 0.18, shoulderY);
+    ctx.lineTo(cx + bw * 0.27, shoulderY + bh * 0.18);
+    ctx.stroke();
+  } else if (kind === 'lean-rail') {
+    // Slight diagonal lean with crossed ankles
+    const leanShift = (dir || -1) * bw * 0.09;
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 0.17 - leanShift, shoulderY);
+    ctx.lineTo(cx + bw * 0.17 - leanShift, shoulderY);
+    ctx.lineTo(cx + bw * 0.12, hipY);
+    ctx.lineTo(cx - bw * 0.12, hipY);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 0.06, hipY);
+    ctx.lineTo(cx - bw * 0.03, footY);
+    ctx.moveTo(cx + bw * 0.06, hipY);
+    ctx.lineTo(cx - bw * 0.10, footY - bh * 0.03);
+    ctx.moveTo(cx + (dir || -1) * bw * 0.17 - leanShift, shoulderY);
+    ctx.lineTo(cx + (dir || -1) * bw * 0.28, hipY - bh * 0.04);
+    ctx.stroke();
+  } else if (kind === 'look-back') {
+    // Back/3-quarter view with curved waist and hand relaxed
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 0.18, shoulderY);
+    ctx.quadraticCurveTo(cx, shoulderY - 5, cx + bw * 0.18, shoulderY);
+    ctx.lineTo(cx + bw * 0.11, hipY);
+    ctx.lineTo(cx - bw * 0.11, hipY);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 0.07, hipY);
+    ctx.lineTo(cx - bw * 0.11, footY);
+    ctx.moveTo(cx + bw * 0.07, hipY);
+    ctx.lineTo(cx + bw * 0.14, footY - bh * 0.02);
+    ctx.stroke();
+  } else {
+    // 'three-quarter' or 'center-confident'
+    const shHalf = kind === 'center-confident' ? bw * 0.20 : bw * 0.16;
+    ctx.beginPath();
+    ctx.moveTo(cx - shHalf, shoulderY);
+    ctx.quadraticCurveTo(cx, shoulderY - 4, cx + shHalf, shoulderY);
+    ctx.lineTo(cx + bw * 0.12, hipY);
+    ctx.lineTo(cx - bw * 0.12, hipY);
+    ctx.closePath();
+    ctx.stroke();
+    // Legs + relaxed hand-in-pocket hint
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 0.07, hipY);
+    ctx.lineTo(cx - bw * 0.09, footY);
+    ctx.moveTo(cx + bw * 0.07, hipY);
+    ctx.lineTo(cx + bw * 0.14, footY - bh * 0.02);
+    ctx.moveTo(cx + (dir || 1) * shHalf, shoulderY);
+    ctx.lineTo(cx + (dir || 1) * (shHalf + bw * 0.06), shoulderY + bh * 0.16);
+    ctx.lineTo(cx + (dir || 1) * bw * 0.10, hipY - bh * 0.02);
+    ctx.stroke();
+  }
+
   ctx.restore();
+}
+
+/**
+ * Render an uploaded scenery photo with the recommended Model Standing Box & Pose Silhouette overlaid.
+ */
+export function renderPosePlanPreviewUrl(origCanvas, modelPlan, telemetry) {
+  const c = document.createElement('canvas');
+  c.width = origCanvas.width;
+  c.height = origCanvas.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(origCanvas, 0, 0);
+
+  const w = c.width;
+  const h = c.height;
+  const scale = Math.max(1, Math.min(w, h) / 480);
+
+  // Subtle rule-of-thirds grid
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = Math.max(1, scale * 0.9);
+  for (const r of [0.333, 0.667]) {
+    ctx.beginPath(); ctx.moveTo(w * r, 0); ctx.lineTo(w * r, h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, h * r); ctx.lineTo(w, h * r); ctx.stroke();
+  }
+
+  if (telemetry?.horizonY) {
+    ctx.strokeStyle = 'rgba(100, 210, 255, 0.8)';
+    ctx.lineWidth = Math.max(1.5, scale * 1.3);
+    ctx.setLineDash([6 * scale, 5 * scale]);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.08, telemetry.horizonY * h);
+    ctx.lineTo(w * 0.92, telemetry.horizonY * h);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const tb = modelPlan?.placementBox;
+  if (tb) {
+    const bx = tb.x * w;
+    const by = tb.y * h;
+    const bw = tb.w * w;
+    const bh = tb.h * h;
+
+    ctx.fillStyle = 'rgba(255, 214, 10, 0.13)';
+    _roundRect(ctx, bx, by, bw, bh, 12 * scale);
+    ctx.fill();
+
+    ctx.strokeStyle = '#FFD60A';
+    ctx.lineWidth = Math.max(2, scale * 1.8);
+    ctx.setLineDash([7 * scale, 5 * scale]);
+    _roundRect(ctx, bx, by, bw, bh, 12 * scale);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    _drawCornerBrackets(ctx, bx, by, bw, bh, 22 * scale, '#FFD60A', Math.max(3, scale * 2.5));
+    _drawPortraitSilhouette(ctx, w, h, modelPlan.selectedPose.silhouette, '#FFD60A', tb, modelPlan.lookDir);
+
+    // Label pill
+    const lbl = `${tb.label} · ${modelPlan.selectedPose.shortLabel}`;
+    ctx.font = `700 ${Math.round(12 * scale)}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    const tw = ctx.measureText(lbl).width;
+    const px = Math.max(8 * scale, Math.min(w - tw - 22 * scale, bx + bw / 2 - tw / 2 - 8 * scale));
+    const py = Math.max(10 * scale, by + 8 * scale);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+    _roundRect(ctx, px, py, tw + 16 * scale, 22 * scale, 10 * scale);
+    ctx.fill();
+    ctx.fillStyle = '#FFD60A';
+    ctx.fillText(lbl, px + 8 * scale, py + 15 * scale);
+  }
+
+  ctx.restore();
+  return c.toDataURL('image/jpeg', 0.93);
 }
 
 function _roundRect(ctx, x, y, w, h, r) {

@@ -401,6 +401,98 @@ button {
   display: inline-flex;
 }
 
+/* ==================== POSE SCOUT DOCK & REVIEW PANEL ==================== */
+.pose-dock {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 98%;
+  padding: 5px 8px;
+  border-radius: 12px;
+  background: rgba(12, 14, 20, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(100, 210, 255, 0.32);
+}
+
+.pose-dock.show {
+  display: flex;
+}
+
+.pose-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: 100%;
+  justify-content: center;
+  gap: 4px;
+}
+
+.pose-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.pose-chip {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--text-dim);
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.pose-chip.active {
+  background: rgba(255, 214, 10, 0.22);
+  color: var(--yellow);
+  border-color: rgba(255, 214, 10, 0.7);
+}
+
+.pose-tip {
+  font-size: 10.5px;
+  color: #cfefff;
+  line-height: 1.25;
+  text-align: center;
+  max-width: 330px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-chip.scout-chip {
+  background: rgba(100, 210, 255, 0.14);
+  border-color: rgba(100, 210, 255, 0.36);
+  color: var(--cyan);
+}
+
+.guide-chip.scout-chip.active {
+  background: rgba(255, 214, 10, 0.22);
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+
+.pose-plan-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pose-plan-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pose-scenery-reason {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
 /* ==================== BOTTOM DECK ==================== */
 .bottom-deck {
   position: relative;

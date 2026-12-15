@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gudolens-v1';
+const CACHE_NAME = 'gudolens-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const CORE_ASSETS = [
   './manifest.webmanifest',
   './src/app.js',
   './src/guides.js',
+  './src/pose-advisor.js',
   './src/filters.js',
   './src/vision-engine.js',
   './src/overlay-renderer.js',

@@ -14,12 +14,16 @@
  */
 
 import { getGuideById } from './guides.js';
+import { buildScenePosePlan } from './pose-advisor.js';
 
 const FOOD_CLASSES = new Set([
   'cup', 'wine glass', 'fork', 'knife', 'spoon', 'bowl',
   'banana', 'apple', 'sandwich', 'orange', 'broccoli', 'carrot',
   'hot dog', 'pizza', 'donut', 'cake', 'bottle', 'dining table',
 ]);
+
+const INDOOR_CLASSES = new Set(['chair', 'couch', 'dining table', 'cup', 'potted plant', 'laptop', 'book', 'tv']);
+const WATER_CLASSES = new Set(['boat', 'surfboard']);
 
 const PORTRAIT_CLASSES = new Set(['person']);
 
@@ -124,7 +128,7 @@ export class VisionCompositionEngine {
   /**
    * Analyze a video or canvas frame and return full real-time telemetry + score + coaching.
    */
-  analyzeFrame(sourceEl, { guideId = 'auto', gyro = null, currentZoom = 1, currentEv = 0 } = {}) {
+  analyzeFrame(sourceEl, { guideId = 'auto', gyro = null, currentZoom = 1, currentEv = 0, scoutMode = false, poseIdx = 0 } = {}) {
     const W = this.workCanvas.width;
     const H = this.workCanvas.height;
     const ctx = this.workCtx;
@@ -174,7 +178,12 @@ export class VisionCompositionEngine {
     let leftWeight = 0;
     let rightWeight = 0;
     let topBlueSky = 0;
+    let topSunsetWarm = 0;
     let topPixels = 0;
+    let warmDiffSum = 0;
+    let greenPixels = 0;
+    let brightXSum = 0;
+    let brightCount = 0;
 
     for (let y = 0; y < H; y++) {
       const rowOff = y * W;
@@ -187,13 +196,22 @@ export class VisionCompositionEngine {
         gray[rowOff + x] = lum;
         sumLum += lum;
         sumLumSq += lum * lum;
+        warmDiffSum += r - b;
         if (lum >= 244) highlights++;
         if (lum <= 18) shadows++;
+        if (g > r + 8 && g > b + 8) greenPixels++;
+        if (lum >= 185) {
+          brightXSum += x / W;
+          brightCount++;
+        }
 
-        if (y < H * 0.45) {
+        if (y < H * 0.52) {
           topPixels++;
           if ((b > r + 10 && b > 100) || (lum > 180 && Math.abs(r - g) < 18 && Math.abs(g - b) < 18)) {
             topBlueSky++;
+          }
+          if (r > b + 20 && r > 120) {
+            topSunsetWarm++;
           }
         }
       }
@@ -205,6 +223,10 @@ export class VisionCompositionEngine {
     const highlightPct = (highlights / totalPx) * 100;
     const shadowPct = (shadows / totalPx) * 100;
     const skyRatio = topPixels ? topBlueSky / topPixels : 0;
+    const sunsetRatio = topPixels ? topSunsetWarm / topPixels : 0;
+    const meanWarmth = warmDiffSum / totalPx;
+    const greenRatio = greenPixels / totalPx;
+    const brightZoneX = brightCount ? brightXSum / brightCount : 0.5;
 
     // 3. Sobel edge energy -> Horizon row detector + Saliency grid (16x12) + Sharpness
     const GW = 16;
@@ -215,6 +237,8 @@ export class VisionCompositionEngine {
     let totalEdge = 0;
     let verticalEdgeSum = 0;
     let horizEdgeSum = 0;
+    let diagLeftLower = 0;
+    let diagRightLower = 0;
 
     for (let y = 1; y < H - 1; y++) {
       const r0 = (y - 1) * W;
@@ -236,6 +260,11 @@ export class VisionCompositionEngine {
         verticalEdgeSum += ax;
         horizEdgeSum += ay;
 
+        if (y >= H * 0.45 && ax > 16 && ay > 16 && ax < ay * 2.6 && ay < ax * 2.6) {
+          if (x < W * 0.46) diagLeftLower++;
+          else if (x > W * 0.54) diagRightLower++;
+        }
+
         if (ay > ax * 1.4 && ay > 38) {
           rowHorizEnergy[y] += ay;
         }
@@ -247,6 +276,20 @@ export class VisionCompositionEngine {
         totalEdge += mag;
       }
     }
+
+    const lowerHalfPx = Math.max(1, (W - 2) * Math.floor(H * 0.52));
+    const leadingSymScore = Math.min(diagLeftLower, diagRightLower) / (lowerHalfPx * 0.03);
+    let lowerWaterBlue = 0;
+    let lowerPx = 0;
+    for (let y = Math.floor(H * 0.58); y < H; y++) {
+      const rowOff = y * W;
+      for (let x = 0; x < W; x++) {
+        const i = (rowOff + x) * 4;
+        lowerPx++;
+        if (data[i + 2] > data[i] + 18 && data[i + 2] > data[i + 1] + 6) lowerWaterBlue++;
+      }
+    }
+    const lowerWaterRatio = lowerPx ? lowerWaterBlue / lowerPx : 0;
 
     const sharpnessRaw = sharpSum / ((W - 2) * (H - 2));
     // Horizon estimation in vertical band 18%..82%
@@ -269,8 +312,11 @@ export class VisionCompositionEngine {
     let sceneType = 'scenery';
     let sceneLabel = 'Phong cảnh';
 
-    const persons = this.lastDetections.filter((d) => PORTRAIT_CLASSES.has(d.cls));
-    const foods = this.lastDetections.filter((d) => FOOD_CLASSES.has(d.cls));
+    const cleanDetections = this.lastDetections.filter(
+      (d) => !(d.cls === 'airplane' && d.score < 0.92)
+    );
+    const persons = cleanDetections.filter((d) => PORTRAIT_CLASSES.has(d.cls));
+    const foods = cleanDetections.filter((d) => FOOD_CLASSES.has(d.cls));
 
     if (persons.length > 0) {
       // Pick largest confident person
@@ -283,8 +329,8 @@ export class VisionCompositionEngine {
       rawSubject = foods[0];
       sceneType = 'food';
       sceneLabel = 'Đồ ăn & Café';
-    } else if (this.lastDetections.length > 0) {
-      const top = [...this.lastDetections].sort((a, b) => b.score * b.w * b.h - a.score * a.w * a.h)[0];
+    } else if (cleanDetections.length > 0) {
+      const top = [...cleanDetections].sort((a, b) => b.score * b.w * b.h - a.score * a.w * a.h)[0];
       rawSubject = top;
       sceneType = 'scenery';
       sceneLabel = top.labelVi;
@@ -347,12 +393,47 @@ export class VisionCompositionEngine {
       this.smoothSubject = null;
     }
 
+    // 4b. Classify rich scenery profile for Scene-to-Pose recommendation
+    const hasIndoorObj = this.lastDetections.some((d) => INDOOR_CLASSES.has(d.cls));
+    const hasWaterObj = this.lastDetections.some((d) => WATER_CLASSES.has(d.cls));
+    let sceneryId = 'open-scenery';
+    let sceneryReason = 'Không gian mở — ưu tiên tỷ lệ 1/3 lệch tâm cho mẫu';
+
+    if (meanLum < 72 && highlightPct >= 0.8) {
+      sceneryId = 'night-lights';
+      sceneryReason = 'Ánh sáng tối + nguồn đèn nền (hợp 2x bokeh)';
+    } else if (foods.length > 0 || (meanWarmth > 14 && skyRatio < 0.22 && (hasIndoorObj || meanLum < 155))) {
+      sceneryId = 'cafe-indoor';
+      sceneryReason = 'Ánh đèn ấm / nội thất quán café hoặc nhà hàng';
+    } else if (greenRatio > 0.12) {
+      sceneryId = 'mountain-nature';
+      sceneryReason = 'Mảng cây xanh / thiên nhiên núi đồi';
+    } else if (leadingSymScore >= 0.22 && !hasWaterObj && sunsetRatio < 0.12) {
+      sceneryId = 'leading-path';
+      sceneryReason = 'Phát hiện đường dẫn hai bên hội tụ về tâm';
+    } else if (hasClearHorizon && (sunsetRatio >= 0.12 || lowerWaterRatio >= 0.22 || hasWaterObj || (skyRatio >= 0.30 && this.smoothHorizonY >= 0.45))) {
+      sceneryId = 'sunset-sea';
+      sceneryReason = sunsetRatio >= 0.12
+        ? 'Chân trời rõ + ánh hoàng hôn ấm'
+        : 'Đường chân trời rộng + mặt biển/bầu trời thoáng';
+    } else if (verticalEdgeSum > horizEdgeSum * 1.15 && skyRatio < 0.38) {
+      sceneryId = 'architecture-street';
+      sceneryReason = 'Nhiều trục đứng kiến trúc / dãy phố';
+    }
+
+    const modelPlan = buildScenePosePlan(
+      { sceneryId, sceneryReason, leftWeight, rightWeight, brightZoneX },
+      poseIdx
+    );
+
     // 5. Resolve active guide (if 'auto', intelligently match best template)
     let effectiveGuideId = guideId;
     if (guideId === 'auto') {
-      if (sceneType === 'portrait' && this.smoothSubject) {
+      if (scoutMode && persons.length === 0) {
+        effectiveGuideId = modelPlan.guideId;
+      } else if (sceneType === 'portrait' && this.smoothSubject) {
         effectiveGuideId = this.smoothSubject.h > 0.62 ? 'portrait-2' : 'portrait-1';
-      } else if (sceneType === 'food') {
+      } else if (sceneType === 'food' && !scoutMode) {
         const isTopDown = gyro?.active && Math.abs(gyro.beta) < 18 && Math.abs(gyro.gamma) < 18;
         effectiveGuideId = isTopDown ? 'aerial-flatlay' : 'vanishing-point';
       } else if (sceneType === 'architecture') {
@@ -365,7 +446,21 @@ export class VisionCompositionEngine {
       this.lastAutoGuideId = effectiveGuideId;
     }
 
-    const activeGuide = getGuideById(effectiveGuideId);
+    const baseGuide = getGuideById(effectiveGuideId);
+    const scoutActive = Boolean(scoutMode || (guideId === 'auto' && persons.length === 0 && foods.length === 0));
+    const activeGuide = scoutActive
+      ? {
+          ...baseGuide,
+          silhouette: modelPlan.selectedPose.silhouette,
+          lookDir: modelPlan.lookDir,
+          targetBoxes: [
+            {
+              ...modelPlan.placementBox,
+              kind: 'pose',
+            },
+          ],
+        }
+      : baseGuide;
 
     // 6. Compute 5-Axis Photographic Scores
     // 6a. Level / Tilt score
@@ -391,7 +486,15 @@ export class VisionCompositionEngine {
     let sizeHint = null; // 'closer' | 'back' | null
 
     const primaryBox = activeGuide.targetBoxes?.[0];
-    if (activeGuide.category === 'scenery' && activeGuide.targetHorizonY && activeGuide.id !== 'travel-shot' && activeGuide.id !== 'golden-ratio') {
+    if (scoutActive && persons.length === 0) {
+      if (hasClearHorizon && activeGuide.targetHorizonY) {
+        const hErr = Math.abs(this.smoothHorizonY - activeGuide.targetHorizonY);
+        compScore = clamp(Math.round(92 - hErr * 120), 62, 96);
+        deltaY = activeGuide.targetHorizonY - this.smoothHorizonY;
+      } else {
+        compScore = 82;
+      }
+    } else if (activeGuide.category === 'scenery' && activeGuide.targetHorizonY && activeGuide.id !== 'travel-shot' && activeGuide.id !== 'golden-ratio' && !scoutActive) {
       if (hasClearHorizon) {
         const hErr = Math.abs(this.smoothHorizonY - activeGuide.targetHorizonY);
         compScore = clamp(Math.round(100 - hErr * 180), 35, 100);
@@ -477,6 +580,23 @@ export class VisionCompositionEngine {
         ? `Máy nghiêng phải ${Math.abs(rollDeg).toFixed(1)}° — xoay nhẹ sang trái`
         : `Máy nghiêng trái ${Math.abs(rollDeg).toFixed(1)}° — xoay nhẹ sang phải`;
       coachTone = 'warn';
+    } else if (scoutActive && persons.length === 0) {
+      const p = modelPlan.selectedPose;
+      coachMsg = `${modelPlan.sceneryLabel}: Đưa mẫu vào ${modelPlan.sideLabel} · Dáng "${p.shortLabel}"`;
+      coachTone = 'guide';
+      const needZoom = Math.abs(modelPlan.recommendedZoom - currentZoom) >= 0.4;
+      const needEv = Math.abs(modelPlan.recommendedEv - currentEv) >= 0.2;
+      if (needZoom || needEv) {
+        const parts = [];
+        if (needZoom) parts.push(`${modelPlan.recommendedZoom}x`);
+        if (needEv) parts.push(`EV ${modelPlan.recommendedEv > 0 ? '+' : ''}${modelPlan.recommendedEv}`);
+        quickAction = {
+          type: 'recipe',
+          zoom: modelPlan.recommendedZoom,
+          ev: modelPlan.recommendedEv,
+          label: `Áp ${parts.join(' · ')}`,
+        };
+      }
     } else if (evSuggestion !== null && Math.abs(evSuggestion - currentEv) >= 0.3) {
       coachMsg = evSuggestion < currentEv
         ? 'Ánh sáng hơi gắt — hạ nhẹ phơi sáng để giữ chi tiết trời'
@@ -535,7 +655,10 @@ export class VisionCompositionEngine {
 
     return {
       score: this.smoothScore,
-      isPerfect: this.smoothScore >= 85,
+      isPerfect: this.smoothScore >= 85 && !(scoutActive && persons.length === 0),
+      hasPerson: persons.length > 0,
+      scoutActive,
+      modelPlan,
       sceneType,
       sceneLabel,
       effectiveGuideId,

@@ -7,6 +7,7 @@
 export const DEMO_SCENES = [
   { id: 'sunset-coast', label: 'Biển Hoàng Hôn' },
   { id: 'mountain-travel', label: 'Núi & Du Lịch' },
+  { id: 'street-leading', label: 'Phố Đường Dẫn' },
   { id: 'cafe-table', label: 'Quán Café' },
 ];
 
@@ -67,6 +68,8 @@ export class DemoScenePlayer {
       this._drawSunsetCoast(ctx, W, H, driftX, driftY);
     } else if (sceneId === 'mountain-travel') {
       this._drawMountainTravel(ctx, W, H, driftX, driftY);
+    } else if (sceneId === 'street-leading') {
+      this._drawStreetLeading(ctx, W, H, driftX, driftY);
     } else {
       this._drawCafeTable(ctx, W, H, driftX, driftY);
     }
@@ -149,6 +152,55 @@ export class DemoScenePlayer {
     ctx.lineTo(bx + 52, by - 10);
     ctx.closePath();
     ctx.fill();
+  }
+
+  _drawStreetLeading(ctx, W, H, dx, dy) {
+    const vpX = W * 0.5 + dx * 0.6;
+    const vpY = H * 0.44 + dy * 0.5;
+
+    // Warm late-afternoon urban sky
+    const sky = ctx.createLinearGradient(0, 0, 0, vpY + 80);
+    sky.addColorStop(0, '#3a6073');
+    sky.addColorStop(1, '#d8e2dc');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Left & right converging facades
+    ctx.fillStyle = '#2b2d42';
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(vpX - 40, vpY - 40);
+    ctx.lineTo(vpX - 40, vpY + 20); ctx.lineTo(0, H * 0.85);
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = '#3d405b';
+    ctx.beginPath();
+    ctx.moveTo(W, 0); ctx.lineTo(vpX + 40, vpY - 40);
+    ctx.lineTo(vpX + 40, vpY + 20); ctx.lineTo(W, H * 0.85);
+    ctx.closePath(); ctx.fill();
+
+    // Converging sidewalk/promenade
+    ctx.fillStyle = '#484a54';
+    ctx.beginPath();
+    ctx.moveTo(0, H); ctx.lineTo(W, H);
+    ctx.lineTo(vpX + 48, vpY + 20); ctx.lineTo(vpX - 48, vpY + 20);
+    ctx.closePath(); ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 224, 150, 0.72)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.14, H); ctx.lineTo(vpX - 24, vpY + 20);
+    ctx.moveTo(W * 0.86, H); ctx.lineTo(vpX + 24, vpY + 20);
+    ctx.stroke();
+
+    // Warm street lamps
+    ctx.fillStyle = '#ffd166';
+    for (let i = 0; i < 4; i++) {
+      const t = 0.25 + i * 0.18;
+      ctx.beginPath();
+      ctx.arc(W * (1 - t) * 0.16 + vpX * t, H * (1 - t) * 0.22 + vpY * t, 14 - i * 2, 0, Math.PI * 2);
+      ctx.arc(W * (1 - t) * 0.84 + vpX * t, H * (1 - t) * 0.22 + vpY * t, 14 - i * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   _drawMountainTravel(ctx, W, H, dx, dy) {
@@ -241,5 +293,54 @@ export class DemoScenePlayer {
     ctx.lineTo(cx, cy + 44);
     ctx.lineTo(cx + 40, cy - 2);
     ctx.fill();
+  }
+
+  _drawStreetLeading(ctx, W, H, dx, dy) {
+    const vpX = W * 0.5 + dx * 0.6;
+    const vpY = H * 0.44 + dy * 0.5;
+
+    // Warm late-afternoon urban sky
+    const sky = ctx.createLinearGradient(0, 0, 0, vpY + 80);
+    sky.addColorStop(0, '#3a6073');
+    sky.addColorStop(1, '#d8e2dc');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Left & right converging facades
+    ctx.fillStyle = '#2b2d42';
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(vpX - 40, vpY - 40);
+    ctx.lineTo(vpX - 40, vpY + 20); ctx.lineTo(0, H * 0.85);
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = '#3d405b';
+    ctx.beginPath();
+    ctx.moveTo(W, 0); ctx.lineTo(vpX + 40, vpY - 40);
+    ctx.lineTo(vpX + 40, vpY + 20); ctx.lineTo(W, H * 0.85);
+    ctx.closePath(); ctx.fill();
+
+    // Converging sidewalk/promenade
+    ctx.fillStyle = '#484a54';
+    ctx.beginPath();
+    ctx.moveTo(0, H); ctx.lineTo(W, H);
+    ctx.lineTo(vpX + 48, vpY + 20); ctx.lineTo(vpX - 48, vpY + 20);
+    ctx.closePath(); ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 224, 150, 0.72)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.14, H); ctx.lineTo(vpX - 24, vpY + 20);
+    ctx.moveTo(W * 0.86, H); ctx.lineTo(vpX + 24, vpY + 20);
+    ctx.stroke();
+
+    // Warm street lamps
+    ctx.fillStyle = '#ffd166';
+    for (let i = 0; i < 4; i++) {
+      const t = 0.25 + i * 0.18;
+      ctx.beginPath();
+      ctx.arc(W * (1 - t) * 0.16 + vpX * t, H * (1 - t) * 0.22 + vpY * t, 14 - i * 2, 0, Math.PI * 2);
+      ctx.arc(W * (1 - t) * 0.84 + vpX * t, H * (1 - t) * 0.22 + vpY * t, 14 - i * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
